@@ -1,0 +1,52 @@
+{
+  "id": "INC-2026-0201-001",
+  "title": "Database Connection Pool Exhaustion",
+  "severity": "critical",
+  "status": "open",
+  "created_at": "2026-02-01T14:23:00Z",
+  "logs": "2026-02-01T14:15:32.441Z ERROR [HikariPool-1] - Connection is not available, request timed out after 30000ms\ncom.zaxxer.hikari.pool.HikariPool$PoolEntryCreator.call(HikariPool.java:725)\n    at java.util.concurrent.FutureTask.run(FutureTask.java:266)\n    at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1149)\nCaused by: org.postgresql.util.PSQLException: FATAL: too many connections for role \"app_user\"\n\n2026-02-01T14:18:45.892Z ERROR [HikariPool-1] - Failed to validate connection org.postgresql.jdbc.PgConnection@3a2b1c4d\norg.postgresql.util.PSQLException: This connection has been closed.\n    at org.postgresql.jdbc.PgConnection.checkClosed(PgConnection.java:783)\n\n2026-02-01T14:22:11.334Z WARN  [pool-monitor] - Active connections: 50/50, Pending: 127, Idle: 0\n2026-02-01T14:22:11.335Z WARN  [pool-monitor] - Connection wait time P99: 28543ms (threshold: 5000ms)\n\n2026-02-01T14:25:03.667Z ERROR [OrderService] - Failed to process order ORD-98234\njava.sql.SQLException: Cannot get a connection, pool error Timeout waiting for idle object\n    at com.example.order.OrderService.createOrder(OrderService.java:142)\n    at com.example.api.OrderController.submitOrder(OrderController.java:67)\n\n2026-02-01T14:31:55.102Z ERROR [HealthCheck] - Database health check failed\norg.springframework.jdbc.CannotGetJdbcConnectionException: Failed to obtain JDBC Connection",
+  "timeline": [
+    {
+      "timestamp": "2026-02-01T14:12:00Z",
+      "event": "Marketing campaign email blast sent to 500K subscribers",
+      "source": "marketing-platform"
+    },
+    {
+      "timestamp": "2026-02-01T14:15:32Z",
+      "event": "First connection timeout errors detected in application logs",
+      "source": "app-logs"
+    },
+    {
+      "timestamp": "2026-02-01T14:22:00Z",
+      "event": "PagerDuty alert triggered: Connection pool saturation at 100%",
+      "source": "monitoring"
+    },
+    {
+      "timestamp": "2026-02-01T14:28:00Z",
+      "event": "API error rate exceeded 15%, customer complaints incoming",
+      "source": "datadog"
+    },
+    {
+      "timestamp": "2026-02-01T14:35:00Z",
+      "event": "On-call engineer acknowledges incident, begins investigation",
+      "source": "pagerduty"
+    }
+  ],
+  "context": {
+    "trigger": "Marketing team launched flash sale campaign without notifying engineering. Traffic increased 8x normal baseline within 10 minutes.",
+    "infrastructure": {
+      "database": "PostgreSQL 15.2 on RDS (db.r6g.xlarge)",
+      "connection_pool": "HikariCP with max_pool_size=50",
+      "application_replicas": 4
+    },
+    "recent_changes": "No recent deployments. Last change was 3 days ago.",
+    "impact": "23% of orders failed during peak, estimated revenue loss $45,000"
+  },
+  "repository_url": "https://github.com/example-corp/order-service",
+  "affected_services": ["order-service", "inventory-service", "payment-gateway"],
+  "suggested_files": [
+    "src/main/resources/application.yml",
+    "src/main/java/com/example/config/DatabaseConfig.java",
+    "src/main/java/com/example/order/OrderService.java"
+  ]
+}

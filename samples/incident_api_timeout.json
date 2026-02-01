@@ -1,0 +1,75 @@
+{
+  "id": "INC-2026-0130-007",
+  "title": "Third-Party API Timeout Cascade",
+  "severity": "critical",
+  "status": "resolved",
+  "created_at": "2026-01-30T09:14:00Z",
+  "resolved_at": "2026-01-30T11:45:00Z",
+  "logs": "2026-01-30T09:02:33.112Z WARN  [ShippingClient] - Request to shipping-provider.example.com timed out after 30s\norg.apache.http.conn.ConnectTimeoutException: Connect to shipping-provider.example.com:443 timed out\n\n2026-01-30T09:05:44.667Z ERROR [ShippingClient] - Circuit breaker OPEN for shipping-provider after 5 consecutive failures\nio.github.resilience4j.circuitbreaker.CallNotPermittedException: CircuitBreaker 'shippingApi' is OPEN\n\n2026-01-30T09:08:22.334Z ERROR [OrderFulfillment] - Failed to get shipping rates for order ORD-44521\njava.util.concurrent.TimeoutException: Shipping rate lookup timed out\n    at com.example.fulfillment.ShippingRateService.getRates(ShippingRateService.java:67)\n    at com.example.fulfillment.OrderFulfillmentService.processOrder(OrderFulfillmentService.java:134)\n\n2026-01-30T09:12:55.889Z ERROR [CheckoutController] - Checkout failed - shipping unavailable\nHTTP 504 Gateway Timeout returned to client\nRequest: POST /api/v1/checkout\nX-Request-ID: req_8a7b6c5d4e3f\nDuration: 45023ms\n\n2026-01-30T09:14:11.223Z ERROR [ThreadPool] - Exhausted: active=200, queued=847, rejected=156\njava.util.concurrent.RejectedExecutionException: Task rejected from ThreadPoolExecutor\n\n2026-01-30T09:15:00.000Z INFO  [StatusPage] - shipping-provider.example.com reported: \"Investigating increased error rates\"",
+  "timeline": [
+    {
+      "timestamp": "2026-01-30T09:00:00Z",
+      "event": "Third-party shipping provider begins experiencing internal issues",
+      "source": "external-status-page"
+    },
+    {
+      "timestamp": "2026-01-30T09:02:33Z",
+      "event": "First timeout errors from shipping API client",
+      "source": "app-logs"
+    },
+    {
+      "timestamp": "2026-01-30T09:05:44Z",
+      "event": "Circuit breaker trips, all shipping requests fail-fast",
+      "source": "resilience4j"
+    },
+    {
+      "timestamp": "2026-01-30T09:12:00Z",
+      "event": "Thread pool exhaustion causes cascade to checkout and order services",
+      "source": "monitoring"
+    },
+    {
+      "timestamp": "2026-01-30T09:14:00Z",
+      "event": "Incident declared, P1 severity due to checkout impact",
+      "source": "pagerduty"
+    },
+    {
+      "timestamp": "2026-01-30T09:45:00Z",
+      "event": "Engineering deploys temporary fallback with flat-rate shipping",
+      "source": "argocd"
+    },
+    {
+      "timestamp": "2026-01-30T10:30:00Z",
+      "event": "Third-party provider reports issue resolved",
+      "source": "external-status-page"
+    },
+    {
+      "timestamp": "2026-01-30T11:45:00Z",
+      "event": "Fallback removed, normal shipping rates restored, incident resolved",
+      "source": "argocd"
+    }
+  ],
+  "context": {
+    "trigger": "Third-party shipping rate provider (shipping-provider.example.com) experienced a 90-minute outage. Our service had no fallback mechanism configured.",
+    "infrastructure": {
+      "http_client": "Apache HttpClient 4.5",
+      "timeout_config": "connect=10s, socket=30s",
+      "circuit_breaker": "Resilience4j (threshold=5, wait=60s)",
+      "thread_pool": "size=200, queue=1000"
+    },
+    "missing_safeguards": [
+      "No fallback shipping rate (e.g., flat rate during outage)",
+      "No bulkhead isolation between shipping and checkout",
+      "Thread pool shared across all external API calls",
+      "No graceful degradation - checkout fails entirely without shipping"
+    ],
+    "impact": "Checkout completely unavailable for 45 minutes. 2,847 failed checkout attempts. Estimated revenue loss $127,000."
+  },
+  "repository_url": "https://github.com/example-corp/fulfillment-service",
+  "affected_services": ["fulfillment-service", "checkout-api", "order-service"],
+  "suggested_files": [
+    "src/main/java/com/example/fulfillment/client/ShippingClient.java",
+    "src/main/java/com/example/fulfillment/ShippingRateService.java",
+    "src/main/java/com/example/config/ResilienceConfig.java",
+    "src/main/java/com/example/checkout/CheckoutService.java"
+  ]
+}

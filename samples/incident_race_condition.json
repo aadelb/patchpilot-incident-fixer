@@ -1,0 +1,75 @@
+{
+  "id": "INC-2026-0129-012",
+  "title": "Race Condition in Order Processing",
+  "severity": "high",
+  "status": "open",
+  "created_at": "2026-01-29T16:33:00Z",
+  "logs": "2026-01-29T14:22:11.445Z ERROR [OrderProcessor] - Duplicate order detected: ORD-77234\ncom.example.order.DuplicateOrderException: Order ORD-77234 already exists with status CONFIRMED\n    at com.example.order.OrderRepository.insert(OrderRepository.java:89)\n    at com.example.order.OrderProcessor.processOrder(OrderProcessor.java:134)\n\n2026-01-29T14:45:33.667Z ERROR [InventoryService] - Stock count mismatch for SKU-44521\nExpected: 47, Actual in DB: 45, Delta from concurrent updates: -2\nTransaction rolled back due to optimistic lock failure\norg.hibernate.StaleObjectStateException: Row was updated or deleted by another transaction\n\n2026-01-29T15:12:08.889Z ERROR [PaymentProcessor] - Deadlock detected in payment_transactions table\ncom.mysql.cj.jdbc.exceptions.MySQLTransactionRollbackException: Deadlock found when trying to get lock\nInnoDB status:\n*** (1) WAITING FOR THIS LOCK TO BE GRANTED:\nRECORD LOCKS space id 847 page no 3 n bits 72 index PRIMARY of table `orders`.`payment_transactions`\n*** (2) HOLDS THE LOCK(S):\nRECORD LOCKS space id 847 page no 3 n bits 72 index PRIMARY\n\n2026-01-29T15:33:22.112Z WARN  [OrderAudit] - Order state inconsistency detected\nOrder ORD-81923: payment_status=CAPTURED, order_status=PENDING_PAYMENT\nOrder ORD-81924: inventory_reserved=true, order_status=CANCELLED\nOrder ORD-81925: shipped_at is set, but fulfillment_status=PENDING\n\n2026-01-29T16:05:44.334Z ERROR [ReconciliationJob] - 23 orders failed reconciliation check\nInconsistent states: payment/order mismatch (12), inventory/order mismatch (8), duplicate processing (3)",
+  "timeline": [
+    {
+      "timestamp": "2026-01-27T10:00:00Z",
+      "event": "PR #2134 merged: 'Optimize order processing with parallel execution'",
+      "source": "github"
+    },
+    {
+      "timestamp": "2026-01-28T14:00:00Z",
+      "event": "Version 3.8.0 deployed to production with parallelization changes",
+      "source": "argocd"
+    },
+    {
+      "timestamp": "2026-01-29T14:00:00Z",
+      "event": "Peak traffic period begins (lunch rush)",
+      "source": "monitoring"
+    },
+    {
+      "timestamp": "2026-01-29T14:22:00Z",
+      "event": "First duplicate order errors detected",
+      "source": "app-logs"
+    },
+    {
+      "timestamp": "2026-01-29T15:12:00Z",
+      "event": "Database deadlocks start occurring",
+      "source": "mysql-logs"
+    },
+    {
+      "timestamp": "2026-01-29T16:05:00Z",
+      "event": "Reconciliation job reports 23 inconsistent orders",
+      "source": "batch-job"
+    },
+    {
+      "timestamp": "2026-01-29T16:33:00Z",
+      "event": "Incident declared after customer complaints about duplicate charges",
+      "source": "pagerduty"
+    }
+  ],
+  "context": {
+    "trigger": "PR #2134 introduced parallel order processing without proper synchronization. The check-then-act pattern in OrderProcessor.processOrder() is not atomic, causing race conditions under high concurrency.",
+    "infrastructure": {
+      "database": "MySQL 8.0 with InnoDB",
+      "application_replicas": 6,
+      "order_throughput": "~500 orders/minute during peak",
+      "isolation_level": "READ_COMMITTED"
+    },
+    "code_issue": {
+      "file": "src/main/java/com/example/order/OrderProcessor.java",
+      "line": "127-145",
+      "pattern": "Check-then-act without synchronization",
+      "description": "Order existence check and insert are separate operations, allowing concurrent threads to both pass the check and attempt insert"
+    },
+    "recent_changes": {
+      "pr": "#2134",
+      "title": "Optimize order processing with parallel execution",
+      "author": "developer@example.com",
+      "changes": "Replaced synchronous order processing with CompletableFuture.supplyAsync() for inventory, payment, and fulfillment steps"
+    },
+    "impact": "47 duplicate orders created, 23 orders in inconsistent states. 12 customers double-charged, requiring manual refunds."
+  },
+  "repository_url": "https://github.com/example-corp/order-service",
+  "affected_services": ["order-service", "inventory-service", "payment-service"],
+  "suggested_files": [
+    "src/main/java/com/example/order/OrderProcessor.java",
+    "src/main/java/com/example/order/OrderRepository.java",
+    "src/main/java/com/example/inventory/InventoryReservationService.java",
+    "src/main/java/com/example/payment/PaymentProcessor.java"
+  ]
+}

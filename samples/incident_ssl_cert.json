@@ -1,0 +1,89 @@
+{
+  "id": "INC-2026-0128-002",
+  "title": "SSL Certificate Expiry",
+  "severity": "critical",
+  "status": "resolved",
+  "created_at": "2026-01-28T02:15:00Z",
+  "resolved_at": "2026-01-28T03:42:00Z",
+  "logs": "2026-01-28T00:00:01.112Z INFO  [CertBot] - Starting automatic certificate renewal for api.example.com\n2026-01-28T00:00:05.334Z ERROR [CertBot] - ACME challenge failed: DNS record not propagated\nDetail: Incorrect TXT record for _acme-challenge.api.example.com\nExpected: dGhpcyBpcyBhIHRlc3QgdmFsdWU\nFound: (no record)\n\n2026-01-28T00:00:05.445Z ERROR [CertBot] - Certificate renewal failed, will retry in 12 hours\n2026-01-28T00:00:05.446Z INFO  [CertBot] - Current certificate expires: 2026-01-28T00:00:00Z\n\n2026-01-28T00:00:00.000Z WARN  [NginxIngress] - Certificate for api.example.com has expired\nssl_certificate: /etc/letsencrypt/live/api.example.com/fullchain.pem\nexpiry: Jan 28 00:00:00 2026 GMT\n\n2026-01-28T02:00:15.667Z ERROR [HealthCheck] - SSL handshake failed for https://api.example.com/health\njavax.net.ssl.SSLHandshakeException: PKIX path validation failed: certificate has expired\n    at sun.security.ssl.Alert.createSSLException(Alert.java:131)\n\n2026-01-28T02:00:22.889Z ERROR [MobileApp] - API request failed\nError Domain=NSURLErrorDomain Code=-1202\n\"The certificate for this server is invalid. You might be connecting to a server that is pretending to be api.example.com\"\n\n2026-01-28T02:12:33.112Z ERROR [ExternalMonitor] - Uptime check FAILED for api.example.com\nSSL_ERROR_EXPIRED_CERT_ALERT\nAffected endpoints: /api/v1/*, /api/v2/*, /graphql",
+  "timeline": [
+    {
+      "timestamp": "2026-01-13T00:00:00Z",
+      "event": "DNS provider migration completed, old DNS records removed",
+      "source": "infrastructure-changelog"
+    },
+    {
+      "timestamp": "2026-01-14T00:00:00Z",
+      "event": "CertBot renewal attempted, failed due to DNS challenge - not noticed",
+      "source": "certbot-logs"
+    },
+    {
+      "timestamp": "2026-01-28T00:00:00Z",
+      "event": "SSL certificate for api.example.com expired at midnight UTC",
+      "source": "certificate"
+    },
+    {
+      "timestamp": "2026-01-28T00:00:05Z",
+      "event": "Final automated renewal attempt failed, no alert sent",
+      "source": "certbot-logs"
+    },
+    {
+      "timestamp": "2026-01-28T02:00:00Z",
+      "event": "External monitoring detects SSL errors, alert sent",
+      "source": "uptime-robot"
+    },
+    {
+      "timestamp": "2026-01-28T02:15:00Z",
+      "event": "On-call engineer acknowledges P1 incident",
+      "source": "pagerduty"
+    },
+    {
+      "timestamp": "2026-01-28T02:45:00Z",
+      "event": "Manual DNS TXT record added for ACME challenge",
+      "source": "cloudflare"
+    },
+    {
+      "timestamp": "2026-01-28T03:12:00Z",
+      "event": "New certificate issued and deployed to ingress",
+      "source": "certbot"
+    },
+    {
+      "timestamp": "2026-01-28T03:42:00Z",
+      "event": "All endpoints verified healthy, incident resolved",
+      "source": "monitoring"
+    }
+  ],
+  "context": {
+    "trigger": "DNS provider was migrated 2 weeks ago. The ACME DNS challenge TXT record automation was configured for the old provider (Route53) but not updated for the new provider (Cloudflare). Automated renewal failed silently.",
+    "infrastructure": {
+      "certificate_authority": "Let's Encrypt",
+      "renewal_tool": "CertBot 2.3.0",
+      "challenge_type": "dns-01",
+      "ingress": "nginx-ingress-controller",
+      "dns_provider": "Cloudflare (migrated from Route53)"
+    },
+    "failure_chain": [
+      "DNS migration did not include CertBot DNS plugin update",
+      "CertBot configured for Route53, but DNS now on Cloudflare",
+      "ACME challenge failed - TXT record created in wrong place",
+      "Renewal failure logged but no alert configured for cert renewal failures",
+      "Certificate expired at midnight, detected 2 hours later by external monitor"
+    ],
+    "missing_safeguards": [
+      "No alerting on certificate renewal failures",
+      "No certificate expiry warning alerts (7-day, 3-day, 1-day)",
+      "DNS provider change checklist did not include cert renewal verification",
+      "No redundant certificate monitoring"
+    ],
+    "impact": "Complete API outage for 1 hour 42 minutes (00:00 - 03:42 UTC). Mobile and web apps unable to communicate with backend. Affected ~15,000 active users during overnight hours."
+  },
+  "repository_url": "https://github.com/example-corp/infrastructure",
+  "affected_services": ["api-gateway", "mobile-app", "web-app", "partner-integrations"],
+  "suggested_files": [
+    "terraform/modules/certificates/main.tf",
+    "ansible/roles/certbot/tasks/main.yml",
+    "kubernetes/ingress/api-ingress.yaml",
+    "scripts/cert-renewal/renew-certs.sh",
+    "monitoring/alerts/certificate-alerts.yaml"
+  ]
+}

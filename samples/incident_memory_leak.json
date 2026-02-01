@@ -1,0 +1,64 @@
+{
+  "id": "INC-2026-0131-003",
+  "title": "Memory Leak in Payment Service",
+  "severity": "high",
+  "status": "open",
+  "created_at": "2026-01-31T22:47:00Z",
+  "logs": "2026-01-31T18:30:15.223Z INFO  [PaymentCache] - Cache initialized with maxSize=10000, ttl=3600s\n\n2026-01-31T19:45:22.891Z WARN  [JvmMetrics] - Heap usage: 67% (2.7GB/4GB), Old Gen: 71%\n2026-01-31T20:15:44.102Z WARN  [JvmMetrics] - Heap usage: 78% (3.1GB/4GB), Old Gen: 82%\n2026-01-31T20:45:33.445Z WARN  [JvmMetrics] - Heap usage: 84% (3.4GB/4GB), Old Gen: 89%\n\n2026-01-31T21:12:08.667Z WARN  [GCMonitor] - Full GC triggered, duration: 4.2s, freed: 312MB\n2026-01-31T21:18:55.112Z WARN  [GCMonitor] - Full GC triggered, duration: 6.8s, freed: 198MB\n2026-01-31T21:24:03.889Z WARN  [GCMonitor] - Full GC triggered, duration: 11.2s, freed: 87MB\n\n2026-01-31T21:45:22.334Z ERROR [GCMonitor] - GC overhead limit exceeded, spending 98% of time in GC\njava.lang.OutOfMemoryError: GC overhead limit exceeded\n    at java.util.HashMap.resize(HashMap.java:704)\n    at java.util.HashMap.putVal(HashMap.java:663)\n    at com.example.payment.cache.TransactionCache.put(TransactionCache.java:89)\n\n2026-01-31T22:01:45.667Z ERROR [ContainerRuntime] - Container payment-service-7b4d5c killed by OOM killer\nkernel: [1893442.234] Out of memory: Killed process 2847 (java) total-vm:8234512kB\n\n--- Heap Dump Analysis Summary (payment-service-heap-20260131.hprof) ---\nLargest retained objects:\n  1. java.util.HashMap$Node[] - 1.8GB (45% of heap)\n     -> com.example.payment.cache.TransactionCache.pendingCallbacks\n  2. char[] - 892MB (22% of heap)\n     -> Unreleased transaction response strings\n  3. com.example.payment.model.Transaction[] - 445MB (11% of heap)",
+  "timeline": [
+    {
+      "timestamp": "2026-01-31T16:00:00Z",
+      "event": "Deployment v2.14.0 released with new async callback caching feature",
+      "source": "argocd"
+    },
+    {
+      "timestamp": "2026-01-31T18:30:00Z",
+      "event": "Payment service pods restarted after deployment, cache initialized",
+      "source": "kubernetes"
+    },
+    {
+      "timestamp": "2026-01-31T20:15:00Z",
+      "event": "Memory alert: Heap usage exceeded 75% threshold",
+      "source": "prometheus"
+    },
+    {
+      "timestamp": "2026-01-31T21:12:00Z",
+      "event": "Frequent Full GC events detected, P99 latency degraded to 8s",
+      "source": "datadog"
+    },
+    {
+      "timestamp": "2026-01-31T22:01:00Z",
+      "event": "Pod killed by OOM killer, service degraded",
+      "source": "kubernetes"
+    },
+    {
+      "timestamp": "2026-01-31T22:47:00Z",
+      "event": "Incident declared after third pod restart within 1 hour",
+      "source": "pagerduty"
+    }
+  ],
+  "context": {
+    "trigger": "New caching feature in v2.14.0 stores pending async callbacks but never removes them after completion. HashMap grows unbounded.",
+    "infrastructure": {
+      "runtime": "Java 17 (Eclipse Temurin)",
+      "heap_size": "4GB (-Xmx4g -Xms4g)",
+      "container_memory_limit": "5GB",
+      "replicas": 3
+    },
+    "recent_changes": {
+      "version": "v2.14.0",
+      "commit": "a3b4c5d6e7f8",
+      "author": "dev@example.com",
+      "pr": "#1847 - Add async callback caching for retry logic",
+      "merged_at": "2026-01-31T15:30:00Z"
+    },
+    "impact": "Payment processing latency P99 increased from 200ms to 8s. 3.2% of transactions failed during degradation."
+  },
+  "repository_url": "https://github.com/example-corp/payment-service",
+  "affected_services": ["payment-service", "checkout-api"],
+  "suggested_files": [
+    "src/main/java/com/example/payment/cache/TransactionCache.java",
+    "src/main/java/com/example/payment/async/CallbackHandler.java",
+    "src/main/java/com/example/payment/service/PaymentProcessor.java"
+  ]
+}
